@@ -2,27 +2,27 @@ const SITEVERIFY_URL = 'https://challenges.cloudflare.com/turnstile/v0/siteverif
 const RESPONSE_FIELD = 'cf-turnstile-response';
 const DEFAULT_TIMEOUT_MS = 5000;
 const TURNSTILE_ERROR_MESSAGE = 'We could not verify this request. Refresh the page and try again.';
+const TURNSTILE_RETRY_MESSAGE = 'Wait for the verification check to finish, then try again.';
+const TURNSTILE_EXPIRED_MESSAGE = 'That verification expired. Refresh the page and try again.';
+const ERROR_MESSAGES = {
+  'missing-input-response': TURNSTILE_RETRY_MESSAGE,
+  'timeout-or-duplicate': TURNSTILE_EXPIRED_MESSAGE,
+};
 
 function readToken(req) {
   const body = req && req.body;
   return body && typeof body[RESPONSE_FIELD] === 'string' ? body[RESPONSE_FIELD].trim() : '';
 }
 
-function normalizeIp(ip) {
-  if (typeof ip !== 'string') {
-    return '';
-  }
-  const value = ip.startsWith('::ffff:') ? ip.slice(7) : ip;
-  if (value === '::1' || value === '127.0.0.1') {
-    return '';
-  }
-  return value;
+function turnstileErrorMessage(errorCodes) {
+  const codes = Array.isArray(errorCodes) ? errorCodes : [];
+  const code = codes.find((entry) => Object.prototype.hasOwnProperty.call(ERROR_MESSAGES, entry));
+  return code ? ERROR_MESSAGES[code] : TURNSTILE_ERROR_MESSAGE;
 }
 
 async function verifyToken({
   secretKey,
   token,
-  remoteIp,
   fetchImpl = fetch,
   timeoutMs = DEFAULT_TIMEOUT_MS,
 }) {
@@ -30,11 +30,10 @@ async function verifyToken({
     return { success: false, errorCodes: ['missing-input-response'] };
   }
 
+  // Turnstile fails the check when remoteip does not match the address that
+  // solved the challenge. Behind a tunnel or proxy the app can see a different
+  // address, so leave the optional field out and rely on the token itself.
   const body = new URLSearchParams({ secret: secretKey, response: token });
-  const clientIp = normalizeIp(remoteIp);
-  if (clientIp) {
-    body.set('remoteip', clientIp);
-  }
 
   try {
     const response = await fetchImpl(SITEVERIFY_URL, {
@@ -75,7 +74,6 @@ function createTurnstile({
       return verifyToken({
         secretKey,
         token: readToken(req),
-        remoteIp: req.ip,
         fetchImpl,
         timeoutMs,
       });
@@ -87,8 +85,10 @@ module.exports = {
   createTurnstile,
   verifyToken,
   readToken,
-  normalizeIp,
+  turnstileErrorMessage,
   SITEVERIFY_URL,
   RESPONSE_FIELD,
   TURNSTILE_ERROR_MESSAGE,
+  TURNSTILE_RETRY_MESSAGE,
+  TURNSTILE_EXPIRED_MESSAGE,
 };

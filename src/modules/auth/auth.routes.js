@@ -1,6 +1,6 @@
 const express = require('express');
 const { validateBody } = require('../../core/validation');
-const { TURNSTILE_ERROR_MESSAGE } = require('../../core/turnstile');
+const { turnstileErrorMessage } = require('../../core/turnstile');
 const { loginSchema } = require('./auth.schemas');
 const authService = require('./auth.service');
 const {
@@ -70,9 +70,10 @@ function createAuthRouter({ db, config, security }) {
     async (req, res, next) => {
       const turnstile = await security.verifyTurnstile(req);
       if (!turnstile.success) {
+        req.log.warn({ requestId: req.id, codes: turnstile.errorCodes }, 'turnstile verification failed');
         renderLogin(res, {
           status: 400,
-          errors: { form: TURNSTILE_ERROR_MESSAGE },
+          errors: { form: turnstileErrorMessage(turnstile.errorCodes) },
           values: loginFormValues(req.body),
           missingFields: getMissingFields(req.body, LOGIN_REQUIRED_FIELDS),
           nextPath: security.safeNextPath(req.body.next),
@@ -84,7 +85,13 @@ function createAuthRouter({ db, config, security }) {
       let user;
 
       try {
-        user = await authService.login(db, { email, password, portal, requestId: req.id });
+        user = await authService.login(db, {
+          email,
+          password,
+          portal,
+          requestId: req.id,
+          tempAdmin: config.tempAdminLogin,
+        });
       } catch (err) {
         if (err.status === 401) {
           renderLogin(res, {
@@ -105,10 +112,16 @@ function createAuthRouter({ db, config, security }) {
         req.session.userId = user.id;
         req.session.role = user.role;
         req.session.sessionVersion = user.sessionVersion;
+        req.session.mustChangePassword = Boolean(user.mustChangePassword);
         req.csrfToken(true);
         await saveSession(req);
       } catch (err) {
         next(err);
+        return;
+      }
+
+      if (user.mustChangePassword) {
+        res.redirect(303, '/admin/password');
         return;
       }
 

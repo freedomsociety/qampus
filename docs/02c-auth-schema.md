@@ -8,7 +8,8 @@ Page intent is in `03-ui-design.md`; test ids are in `05-test-plan.md`.
 
 ```sql
 users(id, full_name, student_no UNIQUE, email UNIQUE, email_canonical,
-      password_hash, role, email_verified_at, session_version, created_at)
+      password_hash, role, email_verified_at, session_version,
+      password_changed_at, created_at)
 
 auth_challenges(id, user_id, purpose, code_hash, attempts, max_attempts,
                 expires_at, verified_at, consumed_at, superseded_at, created_at)
@@ -27,6 +28,13 @@ the canonical column stops case variants from holding two accounts. Every form
 rejects special symbols including `+` and `_`, so a new alias never reaches the
 table. The rule lives in `src/core/email.js`; the migration is
 `006_user_email_canonical`.
+
+`users.student_no` is a student number only for the student role. Staff and
+admin accounts keep a generated internal key (`STAFF-0001`, `ADMIN-0001`) so
+the column stays unique and not null, but the app never returns it: profile and
+session views set `studentNo` to null for those roles and show the user id
+instead. `users.password_changed_at` is stamped on every password write, and a
+non-null value turns off the temporary admin login.
 
 `users.email_verified_at` is null until the address is proved. Seeded and
 migrated demo accounts are set verified by the migration, so the demo still
@@ -89,7 +97,8 @@ Per-account throttle windows are 3 per 15 minutes, 5 per hour, and 10 per day.
 ## Bot protection
 
 - Login and registration verify a Cloudflare Turnstile token before any account work. The widget uses managed mode with `appearance=interaction-only`, so most visitors see no widget and risky traffic gets a challenge.
-- `src/core/turnstile.js` posts the token and the client IP to siteverify with a 5 second timeout. It fails closed on a missing token, a failed check, a non-2xx reply, or a network error. The token and the secret are never logged.
+- `src/core/turnstile.js` posts the token to siteverify with a 5 second timeout. It deliberately omits the optional `remoteip` field: behind a tunnel or proxy the origin can see a different address than Cloudflare used for the challenge, and a mismatch fails the check. It fails closed on a missing token, a failed check, a non-2xx reply, or a network error. The token and the secret are never logged.
+- The widget carries `data-callback` and `data-error-callback`. A failed challenge shows a plain retry line under the widget and clears it when a token arrives, so the form is never silent. The server still fails closed.
 - `TURNSTILE_ENABLED` gates the whole path. `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` are required when it is on in production. The script and widget render only on `/login` and `/register`.
 - CSP allows `https://challenges.cloudflare.com` in `script-src` and `frame-src`. The Turnstile Privacy Addendum is linked from `/privacy`.
 

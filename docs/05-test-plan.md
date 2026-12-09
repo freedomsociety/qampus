@@ -43,12 +43,13 @@ Pyramid: 60 percent unit, 30 percent integration, 10 percent manual. Unit tests 
 | U23 | `src/core/mailer/crypto.js`, `memory.js` | Seal and capture mail | AES-256-GCM round trips and rejects a bad tag or a key that is not 32 bytes; the memory driver records the rendered template and payload |
 | U24 | `src/core/schema.sql` migrations | Auth migration | Migration 005 applies twice with the same result, marks existing users verified with `session_version` 1, leaves later users unverified, and seeds every demo account verified |
 | U25 | `tests/unit/seed.test.js` | Demo seed times | Every seeded ticket is dated before the reset moment and carries the current Manila service date |
-| U26 | `tests/unit/turnstile.test.js` | Siteverify contract | A missing token is rejected without a call; the secret and token are posted; a public IP is sent and loopback is dropped; success, error codes, a non-2xx reply, a timeout, and the disabled flag all return the expected result |
+| U26 | `tests/unit/turnstile.test.js` | Siteverify contract | A missing token is rejected without a call; the secret and token are posted with no `remoteip` even when a client IP is available; success, error codes, a non-2xx reply, a timeout, and the disabled flag all return the expected result |
 | U27 | `tests/unit/email.test.js`, `auth-schema.test.js` | Campus email rule and canonical migration | Case is canonicalized and dots stay significant; `+`, `_`, `-`, edge dots, double dots, a non-campus domain, and a lookalike domain are rejected with the right copy; migration 006 backfills and refuses two case variants on one canonical |
 | U28 | `tests/unit/trusted-types.test.js` | Trusted Types script URL policy | `/sw.js` becomes a trusted script URL; a cross-origin URL is refused with the blocked message; the raw value passes through when Trusted Types is unavailable |
+| U29 | `tests/unit/seed.test.js` | Seed password source | Outside production the demo password is the fallback; a supplied password is trimmed and used for every seeded account; production throws without `SEED_PASSWORD` and throws when it equals the demo password |
 ## 4. Integration Test Matrix
 
-I01 to I71 are in `05b-integration-tests.md`.
+I01 to I72 are in `05b-integration-tests.md`.
 
 ## 5. Manual Test Matrix
 | ID | Case | Pass condition |
@@ -72,6 +73,7 @@ I01 to I71 are in `05b-integration-tests.md`.
 | M17 | Daily log download | The CSV opens in a spreadsheet and the JSON parses in a viewer with one entry per finished ticket, Manila or ISO 8601 times, and human status labels; a student has no link and gets 403 |
 | M18 | History and log at 320 px | Recent tickets and today's log stack as lists with no horizontal scroll, and the CSV and JSON links keep 44 px targets |
 | M19 | Email verification and reset | Register sends an 8-digit code to the Ethereal preview; the code verifies the account and lands on `/login?verified=1` with "Email confirmed"; forgot password shows the same generic sent page for a known address; the reset code opens the new-password form, the change lands on `/login?reset=1`, the old password fails with the generic error, the new password signs in, and every screen stays a single narrow column at 320 px |
+| M20 | Admin password bootstrap | With `ADMIN_TEMP_LOGIN=true` and `ADMIN_TEMP_PASSWORD` set, sign in as the admin: the app lands on `/admin/password` with the notice and every other page redirects there; save a new password and it lands on `/admin/services`; the demo password and the temp password both fail afterwards and the new password signs in; the profile shows `Account ID`, not a student number; the form stays one column at 320, 768, and 1440 |
 ## 6. Defect Log Template
 | ID | Severity | Steps | Expected | Actual | Evidence | Owner | Status |
 |----|----------|-------|----------|--------|----------|-------|--------|

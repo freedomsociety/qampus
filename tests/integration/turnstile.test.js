@@ -17,6 +17,8 @@ const TURNSTILE = {
 };
 
 const VERIFY_MESSAGE = 'We could not verify this request. Refresh the page and try again.';
+const MISSING_MESSAGE = 'Wait for the verification check to finish, then try again.';
+const EXPIRED_MESSAGE = 'That verification expired. Refresh the page and try again.';
 
 function siteverifyResponse(data, { ok = true } = {}) {
   return { ok, json: async () => data };
@@ -58,8 +60,8 @@ describe('turnstile on auth routes', () => {
     expect(response.status).toBe(200);
     expect(response.text).toContain('class="cf-turnstile"');
     expect(response.text).toContain('data-sitekey="turnstile-site-key"');
-    expect(response.text).toContain('data-appearance="interaction-only"');
-    expect(response.text).toContain('challenges.cloudflare.com/turnstile/v0/api.js');
+    expect(response.text).toContain('data-appearance="always"');
+    expect(response.text).toContain('challenges.cloudflare.com/turnstile/v0/api.js?render=explicit');
     expect(response.headers['content-security-policy'])
       .toContain('https://challenges.cloudflare.com');
     expect(response.headers['content-security-policy'])
@@ -98,8 +100,33 @@ describe('turnstile on auth routes', () => {
     const response = await agent.post('/login').type('form').send(payload);
 
     expect(response.status).toBe(400);
-    expect(response.text).toContain(VERIFY_MESSAGE);
+    expect(response.text).toContain(MISSING_MESSAGE);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('returns the email error before asking for a token', async () => {
+    const agent = request.agent(app);
+    const payload = await loginPayload(agent, { email: 'student@gmail.com' });
+
+    const response = await agent.post('/login').type('form').send(payload);
+
+    expect(response.status).toBe(400);
+    expect(response.text).toContain('Use your CSPC email ending in @my.cspc.edu.ph.');
+    expect(response.text).not.toContain(MISSING_MESSAGE);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('reports an already redeemed token as expired', async () => {
+    fetchMock.mockResolvedValue(
+      siteverifyResponse({ success: false, 'error-codes': ['timeout-or-duplicate'] }),
+    );
+    const agent = request.agent(app);
+    const payload = await loginPayload(agent, { 'cf-turnstile-response': 'used-token' });
+
+    const response = await agent.post('/login').type('form').send(payload);
+
+    expect(response.status).toBe(400);
+    expect(response.text).toContain(EXPIRED_MESSAGE);
   });
 
   it('rejects a login when siteverify fails and keeps the form values', async () => {
@@ -127,6 +154,26 @@ describe('turnstile on auth routes', () => {
     expect(response.text).toContain(VERIFY_MESSAGE);
   });
 
+  it('returns the register password error before asking for a token', async () => {
+    const agent = request.agent(app);
+    const token = await getCsrf(agent, '/register');
+
+    const response = await agent.post('/register').type('form').send({
+      fullName: 'Short Password',
+      studentNo: '221009103',
+      email: 'short.password@my.cspc.edu.ph',
+      password: 'short1',
+      confirmPassword: 'short1',
+      policy: 'agreed',
+      _csrf: token,
+    });
+
+    expect(response.status).toBe(400);
+    expect(response.text).toContain('Password must have at least 8 characters');
+    expect(response.text).not.toContain(MISSING_MESSAGE);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('rejects a registration with no token before creating the account', async () => {
     const agent = request.agent(app);
     const token = await getCsrf(agent, '/register');
@@ -143,7 +190,7 @@ describe('turnstile on auth routes', () => {
     });
 
     expect(response.status).toBe(400);
-    expect(response.text).toContain(VERIFY_MESSAGE);
+    expect(response.text).toContain(MISSING_MESSAGE);
     expect(db.prepare('SELECT id FROM users WHERE email = ?').get(email)).toBeUndefined();
   });
 

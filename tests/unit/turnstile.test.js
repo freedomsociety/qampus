@@ -5,9 +5,12 @@ const {
   createTurnstile,
   verifyToken,
   readToken,
-  normalizeIp,
+  turnstileErrorMessage,
   SITEVERIFY_URL,
   RESPONSE_FIELD,
+  TURNSTILE_ERROR_MESSAGE,
+  TURNSTILE_RETRY_MESSAGE,
+  TURNSTILE_EXPIRED_MESSAGE,
 } = turnstileModule;
 
 function formResponse(data, { ok = true } = {}) {
@@ -23,6 +26,19 @@ describe('turnstile verifier', () => {
     expect(readToken({ body: {} })).toBe('');
     expect(readToken({})).toBe('');
     expect(readToken(null)).toBe('');
+  });
+
+  it('maps a missing token to a wait message', () => {
+    expect(turnstileErrorMessage(['missing-input-response'])).toBe(TURNSTILE_RETRY_MESSAGE);
+  });
+
+  it('maps an already redeemed token to an expired message', () => {
+    expect(turnstileErrorMessage(['timeout-or-duplicate'])).toBe(TURNSTILE_EXPIRED_MESSAGE);
+  });
+
+  it('falls back to the generic message for other error codes', () => {
+    expect(turnstileErrorMessage(['invalid-input-response'])).toBe(TURNSTILE_ERROR_MESSAGE);
+    expect(turnstileErrorMessage()).toBe(TURNSTILE_ERROR_MESSAGE);
   });
 
   it('rejects a missing token without calling siteverify', async () => {
@@ -52,25 +68,17 @@ describe('turnstile verifier', () => {
     expect(options.body.has('remoteip')).toBe(false);
   });
 
-  it('sends a public client IP but skips loopback addresses', async () => {
+  it('never sends remoteip so a proxy chain cannot fail the check', async () => {
     const fetchImpl = vi.fn().mockResolvedValue(formResponse({ success: true }));
-
-    await verifyToken({ secretKey: 'secret', token: 'token', remoteIp: '203.0.113.9', fetchImpl });
-    expect(fetchImpl.mock.calls[0][1].body.get('remoteip')).toBe('203.0.113.9');
 
     await verifyToken({
       secretKey: 'secret',
       token: 'token',
-      remoteIp: '::ffff:203.0.113.10',
+      remoteIp: '203.0.113.9',
       fetchImpl,
     });
-    expect(fetchImpl.mock.calls[1][1].body.get('remoteip')).toBe('203.0.113.10');
 
-    await verifyToken({ secretKey: 'secret', token: 'token', remoteIp: '::1', fetchImpl });
-    expect(fetchImpl.mock.calls[2][1].body.has('remoteip')).toBe(false);
-
-    expect(normalizeIp('127.0.0.1')).toBe('');
-    expect(normalizeIp(undefined)).toBe('');
+    expect(fetchImpl.mock.calls[0][1].body.has('remoteip')).toBe(false);
   });
 
   it('returns the Cloudflare error codes on a failed check', async () => {

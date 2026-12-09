@@ -30,6 +30,9 @@ Stack: Express 4, EJS, better-sqlite3, express-session, bcryptjs, zod. Node 22. 
 | `OTP_TTL_MINUTES` | `10` | Verification and reset code lifetime. |
 | `OTP_MAX_ATTEMPTS` | `5` | Wrong codes before the challenge is superseded. |
 | `OTP_RESEND_COOLDOWN_SECONDS` | `60` | Wait before a new code can be requested. |
+| `SEED_PASSWORD` | 16+ character secret | Password for every seeded account. Required before the first production seed; the demo password is refused. |
+| `ADMIN_TEMP_LOGIN` | `false` | Temporary admin bootstrap. Set `true` with `ADMIN_TEMP_PASSWORD` only while rotating the admin password. |
+| `ADMIN_TEMP_PASSWORD` | unset by default | Accepted only for the admin whose password has never been changed, and retires after the first change. |
 | `TURNSTILE_ENABLED` | `false` | Turns the login and register bot check on. |
 | `TURNSTILE_SITE_KEY` | widget site key | Public key rendered in the widget; required when enabled. |
 | `TURNSTILE_SECRET_KEY` | host secret | Server key for siteverify; required when enabled. |
@@ -48,6 +51,10 @@ MAIL_FROM=Qampus <no-reply@mail.your-domain>
 BREVO_API_KEY=replace-with-brevo-api-key
 MAIL_ENCRYPTION_KEY=replace-with-32-byte-base64-key
 AUTH_PEPPER=replace-with-32-plus-character-pepper
+# Seeded accounts and temporary admin bootstrap
+SEED_PASSWORD=replace-with-seed-password
+ADMIN_TEMP_LOGIN=false
+ADMIN_TEMP_PASSWORD=
 # Turso fallback only
 TURSO_DATABASE_URL=
 TURSO_AUTH_TOKEN=
@@ -101,6 +108,8 @@ npm run db:seed     # idempotent baseline rows, safe to rerun
 npm run demo:reset  # clears queue rows and reseeds demo accounts; DEMO_SEED_TICKETS=true adds the 6 demo tickets
 ```
 
+- Set `SEED_PASSWORD` before the first seed on a production database. Seeding refuses to run in production without it, and refuses the demo password. Outside production it falls back to the demo password.
+- To rotate the admin password on a running server without shell access, set `ADMIN_TEMP_LOGIN=true` and `ADMIN_TEMP_PASSWORD`, sign in as the admin with that password, and the app redirects to `/admin/password`. Saving a new password bumps `session_version`, signs out other sessions, stamps `password_changed_at`, and leaves the demo password dead. The temp password stops working after that first change even if the toggle is still on; clear `ADMIN_TEMP_PASSWORD` and set `ADMIN_TEMP_LOGIN=false` anyway.
 - Guard every seed write with `INSERT ... ON CONFLICT DO NOTHING` or a version check.
 - `demo:reset` is destructive. Require `--confirm`, take a backup first, and refuse when `NODE_ENV=production` unless `ALLOW_DEMO_RESET=1`.
 - Backup before reset: `sqlite3 "$DATABASE_PATH" ".backup '/data/app.db.bak'"`.
